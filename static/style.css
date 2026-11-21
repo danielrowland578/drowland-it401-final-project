@@ -129,6 +129,14 @@ button { color: inherit; cursor: pointer; }
     .asset-clear-filter { align-self: center; }
 }
 
+.ask-shell { max-width: 900px; margin: 45px auto; padding: 0 20px; }
+.ask-panel { margin: 24px 0; padding: 24px; }
+.ask-panel label { display: block; margin-bottom: 10px; }
+.ask-panel textarea { display: block; width: 100%; box-sizing: border-box; resize: vertical; margin-bottom: 16px; padding: 12px; border: 1px solid var(--line); border-radius: 4px; background: var(--panel-soft); color: var(--ink); font: inherit; }
+.ask-panel textarea:focus { outline: 2px solid var(--teal); }
+.ask-panel button:disabled { opacity: .6; cursor: wait; }
+.ask-hint { color: var(--muted); font-size: 13px; line-height: 1.7; }
+.ask-answer { white-space: pre-wrap; overflow-wrap: anywhere; margin: 18px 0; line-height: 1.8; }
 .assets-heading-actions { display: flex; align-items: center; gap: 15px; }
 .asset-create { position: relative; }
 .asset-create > summary { list-style: none; cursor: pointer; }

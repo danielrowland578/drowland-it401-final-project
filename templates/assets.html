@@ -22,6 +22,7 @@
                 <a class="nav-item" href="{{ url_for('intelligence') }}"><span class="nav-icon">◎</span>Intelligence</a>
                 <a class="nav-item" href="{{ url_for('domain_lookup') }}"><span class="nav-icon">◍</span>Domain lookup</a>
                 <a class="nav-item active" href="{{ url_for('assets') }}" aria-current="page"><span class="nav-icon">⌘</span>Assets</a>
+                <a class="nav-item" href="{{ url_for('ask') }}"><span class="nav-icon">?</span>Ask Threat Pulse</a>
             </nav>
             <div class="sidebar-bottom">
                 <a class="nav-item" href="{{ url_for('about') }}"><span class="nav-icon">?</span>About Threat Pulse</a>
@@ -45,6 +46,7 @@
             <nav class="assets-mobile-nav" aria-label="Primary navigation">
                 <a href="{{ url_for('index') }}">Overview</a>
                 <a href="{{ url_for('intelligence') }}">Intelligence</a>
+                <a href="{{ url_for('ask') }}">Ask Threat Pulse</a>
                 <a href="{{ url_for('domain_lookup') }}">Domain lookup</a>
                 <a class="active" href="{{ url_for('assets') }}" aria-current="page">Assets</a>
             </nav>

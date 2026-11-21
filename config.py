@@ -11,6 +11,8 @@ class Config:
     API_KEY = os.environ.get("API_KEY")
     APIFREAKS_API_KEY = os.environ.get("APIFREAKS_API_KEY")
     AI_SERVICE_API_KEY = os.environ.get("AI_SERVICE_API_KEY")
+    OLLAMA_URL = os.environ.get("OLLAMA_URL", "http://127.0.0.1:11434")
+    OLLAMA_MODEL = os.environ.get("OLLAMA_MODEL", "qwen3:1.7b")
     MYSQL_HOST = os.environ.get("MYSQL_HOST")
     MYSQL_PORT = os.environ.get("MYSQL_PORT", "3306")
     MYSQL_DATABASE = os.environ.get("MYSQL_DATABASE")

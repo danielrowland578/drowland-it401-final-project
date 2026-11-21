@@ -4,9 +4,36 @@ from services.domain_lookup_service import DomainLookupService
 from services.asset_service import AssetService
 from services.search_service import SearchService
 from services.web_scraper_service import WebScraperService
+from services.ai_service import AiService, AiServiceError
 
 
 def register_routes(app):
+    @app.route("/ask", methods=["GET", "POST"])
+    def ask():
+        question = request.form.get("question", "").strip() if request.method == "POST" else ""
+        answer = None
+        error = None
+        references = []
+        status = 200
+        if request.method == "POST":
+            if not question or len(question) > 2000:
+                error = "Enter a question between 1 and 2,000 characters."
+                status = 400
+            else:
+                try:
+                    threats = SearchService(current_app.config["DATA_DIR"]).load_threats()
+                    references = AiService.select_threats(question, threats)
+                    answer = AiService(current_app.config).generate(question, references)
+                except AiServiceError as exc:
+                    error = str(exc)
+                    status = 503
+                except (OSError, ValueError):
+                    current_app.logger.exception("Unable to load local threat records")
+                    error = "The local threat records could not be loaded. Please try again later."
+                    status = 503
+        return render_template("ask.html", question=question, answer=answer, error=error,
+                               model=current_app.config["OLLAMA_MODEL"], references=references), status
+
     @app.route("/")
     def index():
         return render_template("index.html")

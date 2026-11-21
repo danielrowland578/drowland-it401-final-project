@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Ask Threat Pulse{% endblock %}
+{% block body_class %}intelligence-page{% endblock %}
+{% block content %}
+<main class="ask-shell">
+    <p class="eyebrow">Local AI assistant</p>
+    <h1>Ask Threat Pulse</h1>
+    <p class="subtitle">Ask about cybersecurity or the bundled threat records. Questions are processed on this computer.</p>
+    <section class="panel ask-panel">
+        <form method="post" id="ask-form">
+            <label for="question">Your question</label>
+            <textarea id="question" name="question" rows="4" maxlength="2000" required placeholder="Which threats are critical, and what should I investigate first?">{{ question }}</textarea>
+            <button class="button button-primary" id="ask-submit" type="submit">Ask question</button>
+            <p id="ask-progress" role="status" hidden>Thinking locally. The first answer may take a few minutes.</p>
+        </form>
+        <p class="ask-hint">Try: “What is credential stuffing?” or “Explain TP-2047 and suggest investigation steps.”</p>
+    </section>
+    {% if error %}<p class="asset-notice asset-notice-error" role="alert">{{ error }}</p>{% endif %}
+    {% if answer %}
+    <section class="panel ask-panel" aria-labelledby="answer-title">
+        <h2 id="answer-title">Answer</h2>
+        <div class="ask-answer">{{ answer }}</div>
+        <details class="ask-hint">
+            <summary>Threat records supplied to the model ({{ references|length }})</summary>
+            <ul>{% for record in references %}<li>{{ record.id }}: {{ record.title }} ({{ record.severity }})</li>{% else %}<li>No matching threat records.</li>{% endfor %}</ul>
+        </details>
+        <a class="text-link" href="{{ url_for('intelligence') }}">View threat records</a>
+    </section>
+    {% endif %}
+    <p class="ask-hint">Model: {{ model }}. Each question is independent; chat history is not saved. Answers can be inaccurate. Verify suggestions before acting. Asset inventory is unavailable while the database is offline.</p>
+</main>
+<script>
+document.getElementById('ask-form').addEventListener('submit', function () {
+    document.getElementById('ask-submit').disabled = true;
+    document.getElementById('ask-progress').hidden = false;
+});
+</script>
+{% endblock %}

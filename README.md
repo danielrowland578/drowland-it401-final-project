@@ -1,5 +1,75 @@
 # IT401 Project Template
 
+## Local AI question answering
+
+Open [Ask Threat Pulse](http://127.0.0.1:5000/ask) to ask cybersecurity questions or
+questions about the bundled `data/threats.json` records. This feature uses a local
+Ollama model and does not require Aiven, a provider account, or an API key.
+The dashboard and Assets navigation include a link to the assistant.
+
+Windows setup (from the project folder, after installing `requirements.txt`):
+
+```powershell
+# Download and checksum-verify the official portable Ollama runtime.
+.\.venv\Scripts\python.exe scripts/setup_local_ai.py
+
+# Start the local service in the background, with cloud features disabled.
+.\scripts\start_local_ai.ps1
+
+# One-time model download (approximately 1.4 GB).
+.\.local-ai\runtime\ollama.exe pull qwen3:1.7b
+
+# Start Flask, then open http://127.0.0.1:5000/ask.
+.\.venv\Scripts\python.exe app.py
+```
+
+If PowerShell blocks the helper under its execution policy, run
+`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start_local_ai.ps1`.
+This applies only to that script process; it does not change the machine policy.
+On later launches, only the start helper and Flask are needed. The helper starts
+Ollama with `OLLAMA_MODELS` pointing at this project's `.local-ai/models` folder;
+the model-download command connects to that running service. Runtime files,
+models, and service logs under `.local-ai/` are excluded from Git. The runtime
+download is about 1.6 GB and needs several GB when extracted. Setup requires
+internet access; subsequent question answering uses the downloaded local model.
+
+Optional `.env` settings (these defaults already work):
+
+```env
+OLLAMA_URL=http://127.0.0.1:11434
+OLLAMA_MODEL=qwen3:1.7b
+```
+
+The assistant sends each question and the bundled threat records to Ollama's
+loopback HTTP API. It rejects remote API URLs and cloud model names, disables
+HTTP proxy inheritance, and does not follow redirects. The start helper sets
+`OLLAMA_NO_CLOUD=1` for its service process. No question history is saved by the
+application. If an Ollama service is already running, the helper reuses it;
+configure that service's storage and cloud settings separately.
+
+Answers are displayed as escaped plain text. The prompt asks for threat IDs,
+separates suggestions from recorded facts, and explains that the asset database
+is unavailable. Each question is independent. A small model can make mistakes,
+omit records, or give weak advice; verify its answers. It has no live web access
+or ability to execute actions. Explicit threat IDs and severity words narrow the
+records supplied as context; other questions receive the full bundled feed.
+The answer includes an expandable list of the actual supplied records for checking
+the model's claims. This uses simple context selection, not model training or
+vector search. Larger inventories will need more advanced retrieval.
+The first answer can take longer while the model loads;
+requests time out after three minutes with an actionable error message.
+
+Test coverage includes prompt context, local-only requests, validation, output
+escaping, unavailable models/services, and malformed responses. Run:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
+```
+
+References: [Ollama on Windows](https://docs.ollama.com/windows),
+[chat API](https://docs.ollama.com/api/chat),
+[Qwen3 model options](https://ollama.com/library/qwen3).
+
 A Flask project template with a clean separation of concerns: routes, services, and models
 are kept in their own files/directories so the codebase stays organized as it grows.
 
@@ -715,3 +785,132 @@ Sorted results:
 
 Potential next steps are structured search telemetry with retention controls and nonblocking failure handling, a labeled retrieval benchmark, query suggestions/autocomplete, and evaluation of MySQL full-text search. Later work could explore semantic search with embeddings, personalized ranking, recommendations, and retrieval-augmented generation. These are proposed enhancements, not current capabilities.
 
+## Intelligence Generation
+
+ThreatPulse | Daniel Rowland | IT401 - Web Intelligence Assignment A5
+
+This section documents the A5 implementation and updates the earlier assignment's future-work discussion: local retrieval-augmented question answering is now implemented.
+
+### Selected Intelligent Capability
+
+The selected capability is a local cybersecurity question-answering assistant, available at `/ask` as **Ask Threat Pulse**. It uses a large language model to explain security concepts, summarize selected threat records, and suggest defensive investigation steps.
+
+Its purpose is to help an analyst understand what retrieved records mean and decide what to investigate next. For example, an analyst can ask what credential stuffing is, request an explanation of `TP-2047`, or ask which bundled threats have Critical severity.
+
+A local model was chosen because the project does not have a hosted LLM provider account or API key. It also keeps question processing on this computer and allows intelligence generation to continue while the Aiven asset database is unavailable. The initial runtime and model downloads require internet access; subsequent inference uses the downloaded model. The tradeoffs are local memory requirements, slower first responses, and the limited accuracy of a small model.
+
+### Retrieval-Augmented Workflow
+
+```mermaid
+flowchart TD
+    U[User: submits a question] --> R[Retrieve: select local threat records]
+    R --> C[Build Context: instructions, record IDs, and JSON]
+    C --> G[Generate Intelligence: local Ollama model]
+    G --> D[Display: answer and supplied record list]
+```
+
+1. **User:** The analyst submits a question through the `/ask` form.
+2. **Retrieve:** `SearchService.load_threats()` reads `data/threats.json`. `AiService.select_threats()` first looks for explicit threat IDs such as `TP-2048`. When IDs are present, only matching records are selected, including an empty selection for an unknown ID. Otherwise, severity words such as Critical or High select records with those severities. If neither is present, the full bundled feed is supplied. Selection preserves the source order; it does not calculate relevance scores.
+3. **Build Context:** The service combines its system instructions, a list of selected record IDs, and the selected records serialized as JSON. The analyst's question is sent as a separate user message.
+4. **Generate Intelligence:** Flask calls the local Ollama chat API, which runs Qwen3 and returns an answer.
+5. **Display:** Flask renders the answer as escaped text. An expandable list shows the actual record IDs, titles, and severities supplied to the model so the analyst can compare its claims with the source context.
+
+This is retrieval-augmented generation using simple rule-based context selection. It does not use embeddings, a vector database, semantic retrieval, or model training. General questions can be answered using model knowledge, but the assistant has no live web access and receives no asset inventory.
+
+### Prompt Design
+
+| Component | Current design |
+| --- | --- |
+| System prompt | Defines the model as Threat Pulse's cybersecurity assistant and asks for concise explanations and defensive investigation steps. It identifies the feed as bundled demo data, treats record contents as reference data rather than instructions, asks for threat-ID citations, and distinguishes recorded facts from suggestions and general knowledge. |
+| Constraints | The prompt instructs the model to avoid inventing IDs or changing severity, include every supplied record when listing matches, and acknowledge missing evidence. It states that the asset database is unavailable and that the model cannot browse, execute commands, or change data. These instructions guide the model; they do not guarantee compliance. |
+| User prompt | The submitted question, trimmed and limited to 1 through 2,000 characters. Example: `Explain TP-2047 and suggest investigation steps.` |
+| Retrieved context | Selected records from `data/threats.json`, including their IDs, titles, severity, category, source, status, timestamps, descriptions, and indicators. JSON is enclosed in `<threat_records>` delimiters, with supplied IDs listed separately. |
+| Output format | Concise plain text. The prompt requests no JSON or Markdown. The application displays returned content as text even if the model includes formatting characters. |
+
+Each request contains a system message and one user message. Previous questions and answers are not included, so follow-up questions must repeat any necessary context.
+
+### AI Component
+
+| Item | Implementation |
+| --- | --- |
+| Model and service | `qwen3:1.7b` served locally by the portable Windows Ollama runtime. |
+| Application service | `services/ai_service.py` implements context selection, request construction, response checks, and actionable inference errors. |
+| API | HTTP `POST http://127.0.0.1:11434/api/chat`, called with the existing Python `requests` dependency. No provider API key is required. |
+| Request format | JSON containing `model`, `messages`, `stream: false`, `think: false`, and generation options. |
+| Generation options | Temperature `0.2`, context window `4096` tokens, and a maximum generation budget of `500` tokens. An answer can still be incomplete if it reaches that limit. |
+| Connection controls | Only loopback HTTP URLs are accepted. Cloud model names and names containing `/` are rejected. HTTP proxy inheritance is disabled, and redirects are not followed. |
+
+Environment settings:
+
+| Variable | Purpose |
+| --- | --- |
+| `OLLAMA_URL` | Flask setting; defaults to `http://127.0.0.1:11434`. |
+| `OLLAMA_MODEL` | Flask setting; defaults to `qwen3:1.7b`. The model must already be downloaded. |
+| `OLLAMA_HOST` | Set by `scripts/start_local_ai.ps1` to bind its Ollama service to `127.0.0.1:11434`. |
+| `OLLAMA_MODELS` | Set by the helper to store downloaded models in the project's `.local-ai/models` directory. |
+| `OLLAMA_NO_CLOUD` | Set to `1` by the helper to disable Ollama cloud features for the service it starts. |
+
+If an Ollama service is already running, the helper reuses it; its existing environment settings apply. `AI_SERVICE_API_KEY` remains an unused scaffold setting and is not required for this feature. The earlier local-AI setup section provides installation and launch commands.
+
+**Structured output strategy:** The transport uses Ollama's JSON response envelope, and the application extracts `message.content`. The generated answer itself is plain text. There is no JSON Schema, typed intelligence object, structured classification parser, or schema-enforced model output. The source-record list is rendered from the application's selected records independently of the generated text.
+
+### Validation
+
+**Output validation:** The service requires a successful HTTP response, readable JSON, and a nonempty string in `message.content`. Jinja escapes both the question and the answer, so model-generated HTML is displayed as text. These checks validate the response structure and presentation; they do not establish factual accuracy or automatically verify citations, recommendations, or complete coverage of matching records.
+
+**Error handling and fallback behavior:**
+
+| Situation | Behavior |
+| --- | --- |
+| Empty, whitespace-only, or overlength question | Rejects the request with HTTP 400 before inference. |
+| Ollama is not running | Shows a startup instruction and returns HTTP 503. |
+| Model is missing | Shows the portable Ollama model-download command and returns HTTP 503. |
+| Request times out | Shows a retry/shorter-question message. The connection timeout is 5 seconds and the response read timeout is 180 seconds. |
+| Other failed HTTP response, redirect, malformed JSON, or invalid/empty answer | Shows an inference error instead of displaying a fabricated answer. |
+| Local threat file is missing or unreadable | Logs the failure, shows a local-data error, and returns HTTP 503. |
+| Explicit threat ID has no match | Supplies an empty record selection and instructs the model to acknowledge missing evidence. The model may still answer from general knowledge, so the supplied-record list remains important. |
+| Asset database is offline | Local question answering remains available. The assistant is told it has no asset data. Asset CRUD continues to show its existing database errors. |
+
+There is no automatic fallback to a paid/cloud provider, another model, or a canned successful answer. Questions remain available in the form after a handled error so the analyst can retry.
+
+The automated suite contains 70 passing tests at A5 verification. AI tests cover local-only connection settings, context selection, request construction, input validation, escaping, missing services/models, malformed responses, and missing local data. Most use mocked inference; they do not measure overall model quality.
+
+A live check initially showed that supplying the whole feed could produce an incomplete and incorrect critical-threat list. After narrowing explicit severity questions to matching records, the verified question `Which bundled threats have Critical severity? List their IDs and titles only.` returned all four expected IDs: `TP-2048`, `TP-2043`, `TP-2039`, and `TP-2037`. The final browser-route check took approximately 2.8 seconds with the model already loaded; an earlier first-load request took approximately 78 seconds. These are individual local observations, not performance or accuracy guarantees.
+
+### Generated Intelligence
+
+The following examples illustrate supported uses; wording and quality can vary between model responses. Only the critical-threat list above is presented as an exact verified retrieval result.
+
+| Type | Example question | Example intelligence and implementation scope |
+| --- | --- | --- |
+| Summary | `Summarize TP-2048.` | Explains that the record describes distributed credential-stuffing attempts against customer-facing authentication endpoints and cites the record ID. This turns individual fields into an analyst-readable explanation. |
+| Recommendation | `Explain TP-2047 and suggest investigation steps.` | Can recommend reviewing the parent process, script contents, execution location, and related endpoint logs. These are generated defensive suggestions to verify, not actions performed by the app or facts recorded in the feed. |
+| Sentiment | Not implemented as a dedicated capability. | The project focuses on cybersecurity evidence and investigation rather than positive/negative sentiment. There is no sentiment model, score, validated label, or stored sentiment field. |
+| Classification | `Which bundled threats have Critical severity?` | Selects records already labeled Critical and asks the model to present them. This uses existing classifications; it does not independently classify new threats or change stored severity. |
+
+The added value beyond simple retrieval is explanation and synthesis: the assistant can translate security terminology, connect a record's description to its indicators, and propose an investigation approach. Search returns matching records; generation helps explain their meaning and possible next steps. Recommendations remain advisory, and the model can make unsupported claims even when supplied with accurate records.
+
+### Database Updates
+
+A5 adds no database tables, schema migrations, ORM models, or changes to the existing MySQL `assets` table. `AiService` is an application service, not a persistent database model.
+
+- Threat context continues to come from `data/threats.json`.
+- Questions, answers, and source selections are not saved by the application.
+- Ollama runtime files, model weights, and service logs live under the Git-ignored `.local-ai/` directory; they are not database records.
+- No embeddings, vector index, conversation-history table, or generated-intelligence table exists.
+- Aiven is currently unavailable because the hosted service requires payment. Its connection settings and asset implementation remain in place; A5 does not replace it with a local asset database.
+
+Persisting generated intelligence with source IDs, model version, generation time, and analyst review status is potential future work.
+
+### Current Features Through A5
+
+| Area | Current functionality and limits |
+| --- | --- |
+| Search | Local threat keyword/severity/status/source filtering; MySQL asset keyword search across descriptive fields, advanced filters, and ten-row pagination when the database is available. The assistant additionally selects context by explicit threat IDs or severity words. |
+| Ranking | Assets support selectable column sorting with an ID tie-breaker. AI context selection preserves source order. Asset relevance ranking, semantic ranking, and personalized ranking are not implemented. External web-context risk scoring is separate from retrieval ranking. |
+| CRUD | Asset create, read, update, and delete handlers, validation, and MySQL persistence remain implemented. Live operations require a working database connection and are currently unavailable with Aiven offline. The assistant has no CRUD tools. |
+| Intelligence generation | Local Qwen3 question answering, explanations, summaries, and defensive recommendations on `/ask`; selected threat context and an expandable source-record list. No API key or active asset database is required. |
+| Validation | Asset field and allowed-value checks, question length checks, local endpoint/model restrictions, inference response checks, escaped display, and actionable error messages. Factual AI validation remains a human responsibility. |
+| Existing integrations | APIFreaks domain lookup and Bing web enrichment remain separate workflows and depend on their existing credentials/network availability. Their results are not automatically included in AI context. |
+
+Known A5 limits include independent single-question requests, a fixed context window, simple context selection, no live asset context, and possible model hallucinations. Future improvements could add stronger retrieval, automated citation checks, evaluation against labeled analyst questions, optional reviewed intelligence persistence, and conversation history with explicit retention controls.

@@ -24,6 +24,7 @@
                 <a class="nav-item" href="{{ url_for('intelligence') }}"><span class="nav-icon">◎</span>Intelligence</a>
                 <a class="nav-item" href="{{ url_for('domain_lookup') }}"><span class="nav-icon">◍</span>Domain lookup</a>
                 <a class="nav-item" href="{{ url_for('assets') }}"><span class="nav-icon">⌘</span>Assets</a>
+                <a class="nav-item" href="{{ url_for('ask') }}"><span class="nav-icon">?</span>Ask Threat Pulse</a>
             </nav>
 
             <div class="sidebar-bottom">
@@ -55,6 +56,7 @@
                         <p class="subtitle">Here’s the threat picture across your environment.</p>
                     </div>
                     <div style="display: flex; gap: 12px; flex-wrap: wrap;">
+                        <a class="button button-primary" href="{{ url_for('ask') }}">Ask Threat Pulse</a>
                         <button class="button button-primary" type="button"><span>＋</span> Create investigation</button>
                         <a class="button button-primary" href="{{ url_for('domain_lookup') }}" style="background: rgba(25, 210, 174, 0.12); border-color: rgba(25, 210, 174, 0.4); color: var(--ink);"><span>◍</span> Domain lookup</a>
                     </div>
