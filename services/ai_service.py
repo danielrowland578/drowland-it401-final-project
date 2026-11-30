@@ -52,16 +52,23 @@ class AiService:
             "Supplied record IDs: " + ", ".join(threat["id"] for threat in threats) + "\n"
             "<threat_records>\n" + json.dumps(threats, ensure_ascii=False) + "\n</threat_records>"
         )
+        return self.chat(system, prompt)
+
+    def chat(self, system, prompt, output_format=None, max_tokens=500):
+        """Shared local-only transport for answers and structured recommendations."""
+        body = {"model": self.model, "stream": False, "think": False,
+                "messages": [{"role": "system", "content": system},
+                             {"role": "user", "content": prompt}],
+                "options": {"temperature": 0.2, "num_ctx": 8192, "num_predict": max_tokens}}
+        if output_format is not None:
+            body["format"] = output_format
         # Ignore proxy environment settings so questions stay on the loopback interface.
         with requests.Session() as session:
             session.trust_env = False
             try:
                 response = session.post(
                     self.url + "/api/chat",
-                    json={"model": self.model, "stream": False, "think": False,
-                          "messages": [{"role": "system", "content": system},
-                                       {"role": "user", "content": prompt}],
-                          "options": {"temperature": 0.2, "num_ctx": 4096, "num_predict": 500}},
+                    json=body,
                     timeout=(5, 180), allow_redirects=False,
                 )
                 if response.status_code == 404:

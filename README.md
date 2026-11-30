@@ -632,6 +632,114 @@ Sorted results:
 
 Potential next steps are structured search telemetry with retention controls and nonblocking failure handling, a labeled retrieval benchmark, query suggestions/autocomplete, and evaluation of MySQL full-text search. Later work could explore semantic search with embeddings, personalized ranking, recommendations, and retrieval-augmented generation. These are proposed enhancements, not current capabilities.
 
+## Decision Support System (DSS)
+
+Open [Decision Support](http://127.0.0.1:5000/decisions) from the dashboard,
+Assets sidebar, or AI assistant. It uses the same local Ollama setup described
+below; no additional packages, API keys, or MySQL connection are needed.
+
+### Analyst workflow
+
+1. Select a bundled threat, optionally describe a decision objective, and set
+   exposure reduction, response speed, and service continuity weights (1–5).
+2. Generate a comparison of **Investigate and verify**, **Propose targeted
+   containment**, and **Monitor and reassess**. Local AI supplies a summary,
+   rationale, proposed steps, evidence field pointers, and uncertainty.
+3. Inspect the side-by-side table, tradeoffs, scoring assumptions, and saved
+   source evidence. Only the selected record is supplied, not live asset data.
+4. Choose a strategy, defer for more evidence, or reject all alternatives.
+   Record a reason, usefulness rating, main concern, and observed outcome if
+   available. Saving a decision does not execute a security action.
+5. Revisit a saved comparison to append a review or update an outcome. Generate
+   another comparison to explore different weights or incorporate feedback.
+
+### Explainability and uncertainty
+
+Scores are explicit **policy assumptions**, separate from AI-generated prose.
+Each criterion uses an ordinal 1–5 score; higher means more favorable. The
+weighted policy score is `sum(score * weight) / sum(weights)`. Baselines in
+`services/decision_service.py` are:
+
+| Alternative | Exposure reduction | Response speed | Service continuity |
+| --- | --- | --- | --- |
+| Investigate and verify | 3 | 3 | 4 |
+| Propose targeted containment | 5 | 4 | 1 |
+| Monitor and reassess | 1 | 2 | 5 |
+
+For Contained/Resolved records, containment's exposure reduction becomes 1 and
+monitoring's becomes 3. An ongoing incident has not been established in those
+cases. Severity does not alter these generic strategy assumptions. Objectives
+inform AI prose; only weights and status influence scores. Tied highest scores
+are labeled; alphabetical strategy ID ordering carries no preference. Scores
+are not measured efficacy, risk probabilities, or model confidence.
+
+Every comparison explicitly labels evidence confidence **limited / uncalibrated**.
+The input is one static demo record without corroboration, current timestamps,
+asset impact, or live telemetry. Relative `first_seen` labels are static text.
+Evidence drawers show exact values from a saved snapshot and identify the local
+source as `data/threats.json`. AI-selected field pointers show what was referenced;
+they do not verify an inference. Source labels are not independently authenticated.
+
+### Feedback, persistence, and trustworthy AI
+
+`services/decision_store.py` stores comparison snapshots and append-only reviews
+in local SQLite at `instance/decisions.sqlite3` (ignored by Git). The `comparisons`
+table stores ID, UTC creation time, threat ID, and the JSON snapshot, including
+model, policy version, input record, objective, weights, scores, generated text,
+and prior feedback. The `reviews` table stores comparison ID, UTC time, choice,
+reason, usefulness, concern, and outcome. Reviews never overwrite the original
+comparison. This storage is independent of Aiven asset CRUD.
+
+The latest three reviews for the same threat are passed as **unverified context**
+to future generations so the assistant can address corrections or missing
+evidence. The exact supplied feedback remains visible in the new snapshot.
+This is an interaction feedback loop, not model retraining or demonstrated
+improvement. Successful weights are remembered in the browser session; choosing
+new weights resets those preferences. Prior feedback never silently changes
+scores or historical recommendations.
+
+Structured model output must contain all three distinct strategy IDs, bounded
+text and step lists, valid nonempty evidence fields, and no references to other
+threat IDs. Invalid output is rejected without saving a recommendation. These
+checks cannot detect every unsupported claim or unsafe suggestion. Model text
+is HTML-escaped. DSS POST forms use session CSRF tokens and server-side input
+validation. The existing AI transport stays on loopback with proxy inheritance
+and redirects disabled. No recommendation can run commands or change assets.
+
+All app users share this local workspace, with no authentication or user-level
+access controls. Objectives and feedback persist and should not contain secrets
+or personal information. Local inference alone does not establish privacy on a
+shared computer or make this suitable for public deployment.
+
+### Usefulness evaluation
+
+The evaluation panel reports saved/reviewed comparison counts, mean reported
+usefulness, agreement with any highest-scoring strategy, concerns, and observed
+outcome counts. Only the latest review per comparison contributes, preventing
+repeated reviews from inflating the sample. Agreement includes deferrals and
+rejections in its denominator; all tied highest options count as agreement.
+Empty samples show no rating, rather than an invented success rate.
+
+These are voluntary self-reports subject to selection bias, not accuracy,
+safety, or causal effectiveness measures. Outcomes are not independently
+verified. To evaluate with analysts, compare multiple weight settings, inspect
+the source record, record usefulness and concerns, then regenerate with those
+concerns and judge whether the new advice addresses them. Include contained or
+resolved threats, missing context, rejected advice, and service outages. Do not
+interpret a higher acceptance rate as proof of better recommendations.
+
+Automated DSS checks cover priority sensitivity, inactive-status scoring,
+structured output rejection, evidence field validation, persistence, escaping,
+CSRF/input validation, latest-review evaluation, feedback reuse, and model
+failure handling. Run the complete suite with:
+
+```powershell
+.\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
+```
+
+Human usefulness evaluation remains to be collected; automated behavior checks
+do not establish recommendation quality.
+
 ## Local AI question answering
 
 Open [Ask Threat Pulse](http://127.0.0.1:5000/ask) to ask cybersecurity questions or
@@ -785,3 +893,145 @@ With the virtual environment activated:
 
 ```bash
 python -m pytest tests/
+
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+ThreatPulse
+Daniel Rowland
+IT401 - Web Intelligence Assignment A6
+
+(
+## Decision Support
+
+### Decision problem
+
+Threat Pulse helps an analyst decide how to respond to a reported cybersecurity threat while balancing exposure reduction, response speed, and service continuity. A threat alert alone does not explain whether immediate containment, further investigation, or continued monitoring is the most appropriate response. The Decision Support System (DSS) organizes the available intelligence into comparable options and makes the assumptions behind their ranking visible.
+
+### Target user
+
+The target user is a security operations analyst or incident responder who reviews threat records and recommends defensive actions. The analyst remains responsible for confirming the evidence, considering business impact, obtaining approval, and selecting a response.
+
+### Generated recommendation
+
+The analyst opens `/decisions`, selects a bundled threat record, optionally enters an objective or constraint, and assigns weights from 1 to 5 to three criteria: exposure reduction, response speed, and service continuity. The local Ollama model produces a threat summary, an explanation for each response strategy, two or three proposed next steps per strategy, supporting evidence field references, and a statement of uncertainty.
+
+The DSS separately calculates weighted policy scores and identifies the highest-scoring option or tied options. The model generates the explanations; application rules determine the scores. Saving a decision records analyst intent and does not execute commands, block traffic, or modify assets.
+
+### Explanation and alternatives
+
+The interface presents three alternatives side by side:
+
+| Alternative | Intended benefit | Main tradeoff |
+| --- | --- | --- |
+| Investigate and verify | Corroborate the alert and establish scope before disruption. | Exposure may continue while evidence is gathered. |
+| Propose targeted containment | Reduce potential ongoing exposure after confirming scope and obtaining approval. | Restrictions may interrupt legitimate users or services. |
+| Monitor and reassess | Preserve service availability while observing activity. | An active threat may remain unaddressed; an owner, review time, and escalation trigger are necessary. |
+
+Each alternative includes AI-generated reasoning, proposed steps, an evidence drawer, and application-defined prerequisites. Analysts may select any strategy, defer for more evidence, or reject all alternatives.
+
+### Confidence
+
+Every comparison displays **Evidence confidence: limited / uncalibrated**. This label describes the limited evidence available to the system. It is not a calculated probability that the model is correct. The weighted policy score measures alignment with selected priorities and assumptions, rather than confidence or measured response effectiveness.
+
+## Decision Workflow Diagram
+
+User Request: select a threat, objective, and priority weights
+
+↓
+
+Retrieve Information: load the selected local threat record and up to three recent reviews for that threat
+
+↓
+
+Generate Intelligence: request a structured comparison from the local Ollama model and validate its output
+
+↓
+
+Explain Recommendation: display the summary, rationale, evidence references, uncertainty, and policy scoring assumptions
+
+↓
+
+Present Alternatives: compare investigation, proposed containment, and monitoring with weighted scores and tradeoffs
+
+↓
+
+User Decision: choose a strategy, defer, or reject all alternatives with a reason
+
+↓
+
+Record Feedback: save usefulness, concerns, and self-reported outcomes alongside the decision
+
+↓
+
+Improve the Next Interaction: supply recent reviewer concerns to a new comparison and let the analyst assess whether the advice improves
+
+## Explainability
+
+### Evidence
+
+The DSS retrieves the selected record from `data/threats.json`. AI-selected supporting fields may include `description`, `indicators`, `severity`, `status`, and `source`. Evidence drawers display their exact saved values and the threat ID. An expandable source snapshot also shows the full record and prior feedback supplied to the model.
+
+A saved comparison preserves the input record, model name, policy version, objective, weights, generated text, scores, and feedback context. This allows an analyst to review the original basis for a recommendation even after a later comparison is generated. An evidence pointer establishes which record field was referenced; it does not prove that the model's interpretation is correct or that the source is independently trustworthy.
+
+### Reasoning
+
+AI explanations connect the selected record to proposed defensive investigation or response steps. The interface also explains a separate, reproducible scoring rule:
+
+Weighted policy score = sum of (criterion score × analyst weight) / sum of analyst weights.
+
+Criterion scores range from 1, least favorable, to 5, most favorable. The baseline exposure reduction / response speed / service continuity scores are investigation 3/3/4, containment 5/4/1, and monitoring 1/2/5. These are application-defined policy assumptions, not empirical measurements. For Contained or Resolved records, containment's exposure reduction becomes 1 and monitoring's becomes 3 because an ongoing exposure has not been established. Severity does not alter these generic strategy scores.
+
+For example, weights of 4 for exposure reduction, 3 for speed, and 5 for continuity produce scores of 3.42 for investigation, 3.08 for containment, and 2.92 for monitoring on an Investigating record. This explains why investigation ranks first under those priorities. Different weights may favor another option. Equal rounded scores are displayed as ties; alphabetical strategy-ID ordering does not indicate an additional preference.
+
+### Recommendation strategy
+
+The strategy combines local AI explanations with transparent rule-based comparison and human review. The optional objective informs generated prose; only explicit weights and recorded status affect scores. Output validation requires all three distinct strategies, bounded explanations and step lists, valid nonempty evidence fields, and no citations to other threat IDs. Invalid structured output is rejected without saving a comparison.
+
+Trustworthy AI principles are supported through source visibility, explicit limitations, inspectable scoring, saved decision history, the ability to disagree, and human control over every action. HTML escaping and DSS form validation reduce interface risks. These protections do not establish semantic accuracy or guarantee safe advice.
+
+## Confidence
+
+### How confidence is determined
+
+The current implementation assigns the same limited / uncalibrated evidence-confidence label to every comparison because each uses one bundled demo record without independent corroboration, live telemetry, current timestamps, or verified business impact. It does not infer confidence from model fluency, severity labels, or the highest policy score. The model separately describes uncertainty and additional evidence that could change the decision.
+
+### Limitations
+
+Threat records are static examples. Relative `first_seen` values are saved labels rather than current incident times. The DSS cannot independently confirm an active attack, affected assets, the reliability of a source, or whether an intervention will succeed. Its local model may invent details, overstate certainty, or omit necessary approvals even when structured output passes validation. Visible prerequisites therefore require evidence checks, scope assessment, and human approval before disruptive actions. Independent corroboration and a labeled evaluation dataset would be needed before introducing calibrated confidence estimates.
+
+## User Feedback
+
+### Feedback captured
+
+Each review records the chosen strategy, deferral, or rejection; a required reason or correction; a usefulness rating from 1 to 5; a main concern; and an observed outcome. Concerns include unsupported claims, unclear explanations, potentially unsafe advice, and missing context. Outcomes are not assessed, helped, no improvement, or worsened. Outcomes are self-reported and are not independently verified. Analysts can revisit a comparison and append another review without replacing its original snapshot or earlier reviews.
+
+### Stored telemetry
+
+DSS interaction records persist locally in `instance/decisions.sqlite3`, separate from the MySQL asset inventory. The `comparisons` table stores the comparison ID, UTC creation time, threat ID, and JSON snapshot. The `reviews` table stores the linked comparison ID, review time, choice, reason, usefulness, concern, and outcome. This is explicit decision and review telemetry; the DSS does not collect click tracking, dwell time, or verified incident-resolution measurements.
+
+The latest three reviews for the same threat become unverified context for future AI explanations. Successful priority weights are remembered in the browser session, and reopening a saved comparison restores its original inputs. Feedback does not retrain the model or silently change policy scores. All app users share the local workspace without individual accounts or access controls, so objectives and reviews should avoid secrets and personal information.
+
+### Future improvements
+
+Future work could add authenticated analyst identities, retention and deletion controls, review of reported unsafe suggestions, verified outcome tracking, and comparisons of recommendation quality before and after feedback. A larger labeled benchmark and analyst studies could help refine scoring assumptions and evidence retrieval. These improvements are proposed work rather than current capabilities.
+
+## Evaluation
+
+### Recommendation usefulness
+
+The evaluation panel reports total saved comparisons, distinct reviewed comparisons, mean reported usefulness, the percentage of reviewed comparisons choosing any highest-scoring strategy, concern counts, and self-reported outcome counts. Only the latest review per comparison contributes to these metrics, preventing repeated reviews of one comparison from inflating the sample. Deferrals and rejections remain in the agreement denominator; tied highest options count as agreement. Empty samples show no rating instead of a fabricated success rate.
+
+These measures help identify whether analysts find the comparison useful and where explanations need correction. Agreement is not proof of accuracy, and a higher acceptance rate does not establish better decisions. Voluntary feedback is subject to selection bias, and self-reported outcomes do not establish causal effectiveness.
+
+### User interaction
+
+The interface supports informed choices through adjustable priorities, a comparison table, evidence drawers, visible tradeoffs, a scoring explanation, and options to disagree or postpone action. Review history preserves the analyst's reasoning. The feedback loop allows an analyst to report a missing consideration, regenerate the comparison, inspect whether the explanation addresses it, and submit a new rating.
+
+During implementation verification, the complete automated suite passed 93 tests. Coverage included scoring sensitivity, inactive-status handling, invalid output rejection, evidence reference validation, persistence, HTML escaping, CSRF protection, feedback reuse, and latest-review metrics. A live request through the running application generated and saved a three-option comparison in approximately 29 seconds. These checks establish technical behavior for the tested cases; they do not constitute a controlled analyst usefulness study or a general performance benchmark.
+
+### Observed limitations
+
+The local model produced structurally valid advice that still needed a clearer approval requirement, demonstrating that schema validation alone cannot establish safe reasoning. The interface therefore includes application-defined prerequisites for each strategy. Generic ordinal scores simplify real operational tradeoffs and lack empirical calibration. Static single-record context cannot establish current incident scope or business impact, and a small local model may repeat advice or make unsupported inferences. Generation time also depends on local hardware and model loading.
+
+A controlled analyst evaluation remains necessary to assess actual decision quality, usability, and improvement over repeated interactions. It should include different priority settings, contained or resolved threats, missing evidence, rejected advice, and service failures, while distinguishing technical correctness from analyst satisfaction and verified security outcomes.
+)

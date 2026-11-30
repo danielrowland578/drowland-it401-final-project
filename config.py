@@ -6,6 +6,7 @@ BASE_DIR = os.path.abspath(os.path.dirname(__file__))
 class Config:
     SECRET_KEY = os.environ.get("SECRET_KEY", "dev")
     DATA_DIR = os.path.join(BASE_DIR, "data")
+    DSS_DB_PATH = os.path.join(BASE_DIR, "instance", "decisions.sqlite3")
 
     # External API keys / service config
     API_KEY = os.environ.get("API_KEY")

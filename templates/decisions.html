@@ -1,0 +1,158 @@
+{% extends "base.html" %}
+{% block title %}Decision Support | Threat Pulse{% endblock %}
+{% block body_class %}intelligence-page{% endblock %}
+{% block content %}
+<main class="dss-shell">
+    <header class="dss-heading">
+        <div><p class="eyebrow">Analyst workspace / Local AI</p><h1>Decision Support</h1>
+        <p class="subtitle">Compare responses. Examine the evidence. Make the call.</p></div>
+        <a class="text-link" href="#evaluation">Recommendation evaluation &darr;</a>
+    </header>
+    <p class="dss-disclosure">Demo intelligence &middot; Human approval required. Recommendations do not execute actions.
+        Comparisons, objectives, and feedback are saved on this computer and visible to anyone using this app.</p>
+    {% for category, message in get_flashed_messages(with_categories=true) %}
+    <p class="asset-notice asset-notice-{{ category }}" role="status">{{ message }}</p>
+    {% endfor %}
+    {% if error %}<p class="asset-notice asset-notice-error" role="alert">{{ error }}</p>{% endif %}
+
+    <section class="panel dss-panel" aria-labelledby="setup-title">
+        <h2 id="setup-title">1. Frame your decision</h2>
+        <form method="post" action="{{ url_for('decisions.workspace') }}" id="dss-generate" class="dss-form">
+            <input type="hidden" name="csrf_token" value="{{ session.dss_csrf }}">
+            <label for="threat_id">Threat to assess</label>
+            <select id="threat_id" name="threat_id" required>
+                <option value="">Select a threat record</option>
+                {% for threat in threats %}<option value="{{ threat.id }}" {% if selected == threat.id %}selected{% endif %}>{{ threat.id }} — {{ threat.title }} / {{ threat.severity }} / {{ threat.status }}</option>{% endfor %}
+            </select>
+            <label for="objective">Decision objective or constraint <span class="ask-hint">(optional)</span></label>
+            <textarea id="objective" name="objective" rows="2" maxlength="600" placeholder="For example: protect customer logins while minimizing service interruptions.">{{ objective }}</textarea>
+            <fieldset><legend>What matters most? Weights: 1 = lower priority, 5 = higher priority.</legend>
+                <div class="dss-weights">{% for key, label in criteria %}<label for="{{ key }}">{{ label }}
+                    <select id="{{ key }}" name="{{ key }}">{% for value in range(1, 6) %}<option value="{{ value }}" {% if weights[key] == value %}selected{% endif %}>{{ value }}</option>{% endfor %}</select>
+                </label>{% endfor %}</div>
+            </fieldset>
+            <p class="ask-hint">{% if snapshot %}This form starts with the saved comparison's inputs; change them to create a new comparison.{% else %}Weights from your last successful comparison are remembered in this browser.{% endif %} The latest three reviews for the selected threat inform new AI explanations. Neither changes the model's training.</p>
+            <div><button class="button button-primary" id="dss-submit" type="submit">Generate comparison</button>
+                <span id="dss-progress" role="status" hidden>Comparing locally. This can take up to three minutes.</span></div>
+        </form>
+    </section>
+
+    {% if snapshot %}
+    <section class="panel dss-panel" id="comparison" aria-labelledby="comparison-title">
+        <p class="eyebrow">2. Compare alternatives / {{ snapshot.threat.id }}</p>
+        <h2 id="comparison-title">{{ snapshot.threat.title }}</h2>
+        <p>{{ snapshot.generated.summary }}</p>
+        {% if snapshot.objective %}<p><strong>Your objective:</strong> {{ snapshot.objective }}</p>{% endif %}
+        <p class="ask-hint">Saved {{ snapshot.created_at }} (UTC) &middot; Model: {{ snapshot.model }} &middot; Policy: {{ snapshot.policy }}</p>
+        <div class="dss-callout"><strong>Evidence confidence: limited / uncalibrated</strong>
+            <p>One bundled record; no independent corroboration, live telemetry, asset impact, or current timestamps.
+            Source and severity labels are record contents, not verified facts. No probability of correctness is available.</p>
+            <p><strong>AI-identified uncertainty:</strong> {{ snapshot.generated.uncertainty }}</p>
+        </div>
+        <p><strong>Highest policy score{% if snapshot.top_ids|length > 1 %} (tie){% endif %}:</strong>
+            {% for id in snapshot.top_ids %}{{ strategies[id].title }}{% if not loop.last %}; {% endif %}{% endfor %}.
+            This reflects your priorities and the assumptions below; review the advice before choosing.</p>
+        <div class="table-wrap"><table class="dss-table">
+            <caption>Side-by-side comparison: analyst-authored ordinal scores, 1 (least favorable) to 5 (most favorable).</caption>
+            <thead><tr><th scope="col">Criterion</th>{% for option in snapshot.comparison %}<th scope="col">{{ option.title }}</th>{% endfor %}</tr></thead>
+            <tbody>
+                {% for key, label in criteria %}{% set criterion_index = loop.index0 %}<tr><th scope="row">{{ label }}<small>Weight {{ snapshot.weights[key] }} / 5</small></th>
+                    {% for option in snapshot.comparison %}<td>{{ option.scores[criterion_index] }} / 5</td>{% endfor %}</tr>{% endfor %}
+                <tr class="dss-score"><th scope="row">Weighted policy score</th>{% for option in snapshot.comparison %}<td>{{ '%.2f'|format(option.total) }} / 5{% if option.id in snapshot.top_ids %}<small>Highest{% if snapshot.top_ids|length > 1 %} (tied){% endif %}</small>{% endif %}</td>{% endfor %}</tr>
+                <tr><th scope="row">Key tradeoff</th>{% for option in snapshot.comparison %}<td>{{ option.tradeoff }}</td>{% endfor %}</tr>
+            </tbody>
+        </table></div>
+        <details class="dss-method"><summary>Explain these scores and assumptions</summary>
+            <p>Weighted score = sum of (criterion score × your weight) / sum of weights. Equal scores are ties; column order breaks ties alphabetically by strategy ID only. Scores are policy assumptions, not measured effectiveness or model confidence.</p>
+            <p>Baseline exposure reduction / speed / continuity: investigate = 3/3/4, containment = 5/4/1, monitor = 1/2/5.
+                Containment assumes the strongest interruption to malicious activity and legitimate services. Monitoring assumes the least disruption and slowest response.</p>
+            <p>For Contained or Resolved records, containment's reduction score becomes 1 and monitoring's becomes 3, since an ongoing exposure has not been established. Severity does not change these generic strategy scores. Actual benefit depends on incident scope, controls, authorization, and asset impact that this app cannot verify.</p>
+            <p>Your objective informs AI explanations; only the explicit weights and recorded status affect scores. Change weights and generate another comparison to explore a different priority. Older comparisons retain their original scores and evidence.</p>
+        </details>
+        <div class="dss-options">
+        {% for option in snapshot.comparison %}
+            {% set advice = snapshot.generated.alternatives|selectattr('id', 'equalto', option.id)|first %}
+            <article class="dss-option"><p class="eyebrow">Alternative {{ loop.index }}</p><h3>{{ option.title }}</h3>
+                <p class="dss-prerequisite"><strong>Required before acting:</strong>
+                    {% if option.id == 'contain' %}Corroborate the indicator, confirm affected scope and business impact, and obtain the incident owner's approval. Define a rollback plan before restricting access.
+                    {% elif option.id == 'monitor' %}Confirm monitoring is appropriate for the current exposure. Assign an owner, a review time measured from your assessment, and a specific escalation trigger.
+                    {% else %}Confirm the record against current logs and preserve evidence. Check whether ongoing harm requires an approved containment response in parallel.
+                    {% endif %}
+                </p>
+                <p><strong>AI rationale:</strong> {{ advice.rationale }}</p>
+                <p><strong>Proposed next steps</strong></p><ol>{% for step in advice.steps %}<li>{{ step }}</li>{% endfor %}</ol>
+                <details><summary>Inspect supporting evidence</summary>
+                    <p class="ask-hint">AI-selected references to the saved record; their presence does not establish that the rationale is correct.</p>
+                    <dl>{% for field in advice.evidence_fields %}<dt>{{ snapshot.threat.id }} / {{ field }}</dt><dd>{{ snapshot.threat[field] }}</dd>{% endfor %}</dl>
+                </details>
+            </article>
+        {% endfor %}
+        </div>
+        <details class="dss-method"><summary>Inspect the full source snapshot and feedback supplied to the model</summary>
+            <p>Local source: data/threats.json. This snapshot preserves the record as supplied at generation. Relative first-seen labels are static demo text.</p>
+            <dl>{% for field, value in snapshot.threat.items() %}<dt>{{ field }}</dt><dd>{{ value }}</dd>{% endfor %}</dl>
+            <h3>Prior reviewer feedback ({{ snapshot.feedback_used|length }})</h3>
+            {% for item in snapshot.feedback_used %}<p>{{ item.choice }} / usefulness {{ item.usefulness }}/5 / {{ item.issue }} / {{ item.outcome }}: {{ item.reason }}</p>{% else %}<p>No prior feedback supplied.</p>{% endfor %}
+        </details>
+    </section>
+
+    <section class="panel dss-panel" id="review" aria-labelledby="review-title">
+        <h2 id="review-title">3. Record your decision and evaluate the advice</h2>
+        <p>Choose independently. Deferring or rejecting all alternatives is valid. Saving a choice records your intent; it does not carry out the proposed response.</p>
+        <form method="post" action="{{ url_for('decisions.review', comparison_id=snapshot.id) }}" class="dss-form">
+            <input type="hidden" name="csrf_token" value="{{ session.dss_csrf }}">
+            <label for="choice">Your decision</label><select id="choice" name="choice" required>
+                <option value="">Choose an option</option>{% for id, option in strategies.items() %}<option value="{{ id }}">{{ option.title }}</option>{% endfor %}
+                <option value="defer">Defer — need more evidence</option><option value="reject">Reject all alternatives</option>
+            </select>
+            <label for="reason">Reason, corrections, or missing evidence</label>
+            <textarea id="reason" name="reason" rows="3" maxlength="1500" required placeholder="Explain your choice and what would improve the recommendation. Avoid secrets or personal information."></textarea>
+            <div class="dss-weights">
+                <label for="usefulness">How useful was this comparison?<select id="usefulness" name="usefulness" required>
+                    <option value="">Rate usefulness</option><option value="1">1 — Not useful</option><option value="2">2 — Slightly useful</option><option value="3">3 — Moderately useful</option><option value="4">4 — Useful</option><option value="5">5 — Very useful</option>
+                </select></label>
+                <label for="issue">Main concern<select id="issue" name="issue" required>
+                    <option value="none">No concern reported</option><option value="unsupported">Unsupported claim</option><option value="unclear">Unclear explanation</option><option value="unsafe">Potentially unsafe advice</option><option value="missing-context">Missing context</option>
+                </select></label>
+                <label for="outcome">Observed outcome (self-reported)<select id="outcome" name="outcome" required>
+                    <option value="not-assessed">Not assessed / not acted on</option><option value="helped">Helped</option><option value="no-change">No improvement</option><option value="worsened">Made things worse</option>
+                </select></label>
+            </div>
+            <div><button type="submit" class="button button-primary">Save decision &amp; feedback</button></div>
+        </form>
+        <h3>Decision history</h3><p class="ask-hint">Updates append a review. Evaluation uses the latest review per comparison.</p>
+        {% for item in reviews %}<article class="dss-review"><strong>{{ strategies[item.choice].title if item.choice in strategies else item.choice|capitalize }}</strong>
+            <p>{{ item.reason }}</p><small>{{ item.created_at }} (UTC) &middot; Usefulness {{ item.usefulness }}/5 &middot; Concern: {{ item.issue }} &middot; Outcome: {{ item.outcome }}</small></article>
+        {% else %}<p class="ask-hint">No decision recorded for this comparison.</p>{% endfor %}
+    </section>
+    {% endif %}
+
+    <section class="panel dss-panel" id="evaluation" aria-labelledby="evaluation-title">
+        <h2 id="evaluation-title">Evaluate usefulness over time</h2>
+        {% if metrics %}<div class="dss-metrics">
+            <div><strong>{{ metrics.total }}</strong><span>Saved comparisons</span></div>
+            <div><strong>{{ metrics.reviewed }}</strong><span>Reviewed comparisons</span></div>
+            <div><strong>{{ metrics.usefulness if metrics.usefulness is not none else '—' }}{% if metrics.reviewed %} / 5{% endif %}</strong><span>Mean reported usefulness</span></div>
+            <div><strong>{{ metrics.agreement if metrics.agreement is not none else '—' }}{% if metrics.reviewed %}%{% endif %}</strong><span>Chose a highest-scoring option</span></div>
+        </div>
+        <p>Latest reviews: {{ metrics.concerns }} with concerns. Self-reported outcomes: {{ metrics.outcomes.helped }} helped;
+            {{ metrics.outcomes['no-change'] }} no improvement; {{ metrics.outcomes.worsened }} worsened; {{ metrics.outcomes['not-assessed'] }} not assessed.</p>
+        <p class="ask-hint">Denominator: {{ metrics.reviewed }} distinct reviewed comparisons. Unreviewed comparisons are excluded from ratings and agreement. Agreement counts ties and includes deferrals/rejections in the denominator. These voluntary ratings are subject to selection bias and do not measure accuracy, safety, or causal impact. No independent outcome verification has been performed.</p>
+        {% else %}<p>No evaluation data available.</p>{% endif %}
+        <details class="dss-method"><summary>Trust, privacy, and improvement</summary>
+            <p>AI text is generated by a local Ollama model. Output structure and record field references are validated, but semantic accuracy is not guaranteed. Read the original evidence, consider business impact, and seek independent corroboration before acting. Policy scores are inspectable and do not depend on generated prose.</p>
+            <p>Model inputs contain the selected demo record, your objective, and up to three prior reviews for that threat. Reviewer feedback is unverified context. Reporting an unsupported or unsafe suggestion helps later explanations address that concern; it does not prove the next answer is better. Compare ratings and inspect new output to evaluate improvement.</p>
+            <p>Comparisons and reviews persist in instance/decisions.sqlite3. All app users share this local workspace; there are no user accounts or access controls. Avoid confidential inputs. Feedback does not retrain the model or silently alter policy scores. Browser priorities can be reset by choosing new weights.</p>
+        </details>
+    </section>
+    <section class="panel dss-panel"><h2>Recent comparisons</h2>
+        <ul class="dss-history">{% for item in history %}<li><a class="text-link" href="{{ url_for('decisions.workspace', comparison_id=item.id) }}">{{ item.threat_id }} &middot; {{ item.created_at }} (UTC) &rarr;</a></li>{% else %}<li>No saved comparisons yet. Select a threat to begin.</li>{% endfor %}</ul>
+    </section>
+</main>
+<script>
+document.getElementById('dss-generate').addEventListener('submit', function () {
+    document.getElementById('dss-submit').disabled = true;
+    document.getElementById('dss-progress').hidden = false;
+});
+</script>
+{% endblock %}
