@@ -1035,3 +1035,433 @@ The local model produced structurally valid advice that still needed a clearer a
 
 A controlled analyst evaluation remains necessary to assess actual decision quality, usability, and improvement over repeated interactions. It should include different priority settings, contained or resolved threats, missing evidence, rejected advice, and service failures, while distinguishing technical correctness from analyst satisfaction and verified security outcomes.
 )
+
+~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+
+ThreatPulse
+Daniel Rowland
+IT401 - Web Intelligence Assignment FINAL README
+
+# ThreatPulse
+
+* **Student Name:** Daniel Rowland
+
+* **Course:** IT401 — Web Intelligence
+
+## Project Overview
+
+ThreatPulse is a Flask-based cybersecurity intelligence, asset management, and decision-support web application. Designed as a unified analyst workspace, it brings together local threat intelligence feeds, live domain WHOIS/infrastructure lookups, concurrent public web context scraping, a MySQL-backed asset inventory, and an air-gapped local AI Decision Support System (DSS). Rather than forcing analysts to pivot between disconnected tools, ThreatPulse consolidates context retrieval, inventory search, and transparent response-tradeoff evaluation into a single browser interface.
+
+## Problem Statement
+
+Cybersecurity analysts and IT administrators face high alert volumes across fragmented tools. Raw threat indicators and alerts rarely provide immediate context on infrastructure ownership, public web chatter, or affected internal assets. Furthermore, alerts alone do not clarify the operational tradeoffs between immediate containment, deeper investigation, or continued monitoring—leaving responders to weigh exposure reduction, response speed, and service continuity manually without structured decision support.
+
+## Intended Users
+
+* **Security Operations Center (SOC) Analysts & Incident Responders:** Triage threat alerts, enrich indicators with live WHOIS and web context, verify evidence, and evaluate defensive response strategies while retaining human approval over all actions.
+
+* **IT Systems & Infrastructure Administrators:** Maintain an accurate inventory of organizational systems, track asset ownership, environment, and risk levels, and quickly locate systems during security reviews.
+
+## Current Features
+
+* **Unified Workspace & Dashboard:** Central navigation across Dashboard, Assets (`/assets`), Threat Intelligence (`/intelligence`), Domain Lookup (`/domain-lookup`), Local AI Assistant (`/ask`), Decision Support (`/decisions`), and About pages.
+
+* **Asset Inventory CRUD & Search (Aiven MySQL):** Create, read, update, and delete assets with server-side validation, parameterized SQL queries, multi-field keyword search, combined substring/exact filters, clickable column sorting, and 10-row pagination.
+
+* **Threat Intelligence Feed & Search:** Filter local JSON threat records (`data/threats.json`) by text query, severity, status, and source.
+
+* **Live Domain Infrastructure Lookup:** Validate domains and query the APIFreaks WHOIS API for registrar, registration/expiry dates, DNS, and nameserver metadata.
+
+* **Public Web Context & Heuristic Risk Scoring:** Concurrently scrape Bing HTML search results with relevance filtering, text sanitization, source attribution, and heuristic risk scoring.
+
+* **Local AI Question Answering (`/ask`):** Loopback Ollama integration (`qwen3:1.7b`) for grounded Q&A over bundled threat records with expandable context inspection.
+
+* **Explainable Decision Support System (`/decisions`):** Side-by-side comparison of *Investigate and verify*, *Propose targeted containment*, and *Monitor and reassess*, pairing deterministic weighted policy scores with validated local AI rationales, evidence drawers, and append-only analyst review logging.
+
+## External Information Sources
+
+1. **APIFreaks Domain Lookup API (`services/domain_lookup_service.py`):**
+
+   * **Purpose:** Provides live domain infrastructure and WHOIS-style metadata (registrar, creation/expiration dates, nameservers, and DNS records) for user-submitted domains.
+
+2. **Bing Web Search (`https://www.bing.com/search` via `services/web_scraper_service.py`):**
+
+   * **Purpose:** Scrapes publicly available HTML search results to supply supplemental threat context, reference titles, source links, and terms for heuristic risk scoring.
+
+3. **Local Ollama Loopback Service (`http://127.0.0.1:11434` via `services/ai_service.py` & `services/decision_service.py`):**
+
+   * **Purpose:** Provides local, air-gapped LLM inference (`qwen3:1.7b`) for answering threat questions and generating structured response explanations without sending data to external cloud AI providers.
+
+## Technology Stack
+
+* **Backend & Web Framework:** Python 3.10+, Flask, Jinja2 templating, `python-dotenv`
+
+* **Databases & Storage:** Aiven Cloud MySQL (`mysql-connector-python`), local SQLite (`sqlite3` for DSS persistence), JSON (`data/threats.json`)
+
+* **External Integrations & Scraping:** `requests`, concurrent execution (`concurrent.futures`), HTML sanitization and regex/parser utilities
+
+* **Local AI Runtime:** Portable Ollama (`qwen3:1.7b` model)
+
+* **Frontend:** Semantic HTML5, custom CSS (`static/style.css`), server-rendered forms with CSRF protection
+
+* **Testing:** `pytest` (93 automated tests covering routes, SQL retrieval, validation, scraping, and DSS logic)
+
+## System Architecture
+
+ThreatPulse follows a modular **Presentation–Service–Data** separation of concerns:
+
+* **Application Factory & Configuration (`app.py`, `config.py`):** Initializes the Flask app, session secret key, and environment variables.
+
+* **Routing Layer (`routes/main.py`):** Handles HTTP GET/POST requests, trims and validates query/form parameters, enforces CSRF protection on state-changing forms, and renders Jinja2 templates.
+
+* **Service Layer (`services/`):**
+
+  * `asset_service.py`: Manages MySQL connections, schema initialization, input validation, CRUD operations, and parameterized search/sort/pagination queries.
+
+  * `search_service.py`: Loads and filters local threat records from `data/threats.json`.
+
+  * `web_scraper_service.py`: Executes concurrent Bing searches, filters irrelevant snippets, sanitizes HTML, and computes heuristic threat risk scores.
+
+  * `domain_lookup_service.py` / `api_service.py`: Validates domain input and queries APIFreaks with structured error handling.
+
+  * `ai_service.py` / `decision_service.py`: Enforces loopback-only Ollama connections, constructs prompts, validates structured JSON output, and calculates weighted policy scores.
+
+  * `decision_store.py`: Persists immutable comparison snapshots and append-only analyst reviews in SQLite.
+
+* **Data & Persistence Layer:** Hybrid storage combining Aiven MySQL (`assets`), local SQLite (`instance/decisions.sqlite3`), and static JSON (`data/threats.json`).
+
+## Information-Flow Diagram
+
+```
++-----------------------------------------------------------------------------------+
+|                                  ANALYST BROWSER                                  |
+|   [Dashboard]   [Assets /assets]   [Intel /intelligence]   [Ask /ask]   [DSS]     |
++--------+----------------+--------------------+----------------+-----------+-------+
+         |                |                    |                |           |
+         v                v                    v                v           v
++-----------------------------------------------------------------------------------+
+|                             FLASK ROUTING (routes/main.py)                        |
+|             Parameter Parsing | Input Validation | CSRF & HTML Escaping           |
++--------+----------------+--------------------+----------------+-----------+-------+
+         |                |                    |                |           |
+         v                v                    v                v           v
++----------------+ +--------------+ +--------------------+ +----------+ +-----------+
+| AssetService   | | SearchService| | WebScraperService &| | AIService| | Decision  |
+| (CRUD, Search, | | (JSON Feed   | | DomainLookupService| | (Local   | | Service & |
+|  Sort, Page)   | |  Filtering)  | | (Bing & APIFreaks) | |  Ollama) | | Store     |
++-------+--------+ +------+-------+ +---------+----------+ +----+-----+ +-----+-----+
+        |                 |                   |                 |             |
+        v                 v                   v                 v             v
++----------------+ +--------------+ +--------------------+ +----------+ +-----------+
+|  Aiven MySQL   | | data/        | | External Internet  | | Loopback | | SQLite    |
+|  (`assets`)    | | threats.json | | Bing / APIFreaks   | | 127.0.0.1| | decisions |
++----------------+ +--------------+ +--------------------+ +----------+ +-----------+
+
+```
+
+## Database Schema
+
+ThreatPulse uses two relational stores for distinct operational domains:
+
+### 1. Asset Inventory (`assets` table in Aiven MySQL)
+
+Created automatically via `CREATE TABLE IF NOT EXISTS` in `AssetService` using InnoDB and `utf8mb4`, with indexes on `name` and `asset_type`:
+
+| Column | Type | Constraints / Default | Description | 
+| ----- | ----- | ----- | ----- | 
+| `id` | `BIGINT UNSIGNED` | `PRIMARY KEY AUTO_INCREMENT` | Unique asset identifier. | 
+| `name` | `VARCHAR(120)` | `NOT NULL`, Indexed | Required asset hostname or label (duplicates allowed). | 
+| `asset_type` | `VARCHAR(40)` | `NOT NULL`, Indexed | Allowed: `Server`, `Database`, `Endpoint`, `Network`, `Storage`. | 
+| `owner` | `VARCHAR(120)` | `NULL` | Optional responsible person or team (displays as `Unassigned`). | 
+| `environment` | `VARCHAR(80)` | `NOT NULL` | Required deployment environment (e.g., `Production`, `Staging`). | 
+| `address` | `VARCHAR(255)` | `NULL` | Optional IP address or network hostname. | 
+| `status` | `VARCHAR(32)` | `NOT NULL DEFAULT 'Active'` | Allowed: `Active`, `Maintenance`, `Offline`. | 
+| `risk` | `VARCHAR(32)` | `NOT NULL DEFAULT 'Low'` | Allowed: `Critical`, `High`, `Medium`, `Low`. | 
+| `created_at` | `TIMESTAMP` | `DEFAULT CURRENT_TIMESTAMP` | Row creation timestamp. | 
+| `updated_at` | `TIMESTAMP` | `ON UPDATE CURRENT_TIMESTAMP` | Last modification timestamp. | 
+
+### 2. Decision Support Store (`instance/decisions.sqlite3` in Local SQLite)
+
+| Table | Primary Key | Attributes & Relationships | 
+| ----- | ----- | ----- | 
+| `comparisons` | `id` (TEXT/UUID) | `created_at` (UTC), `threat_id`, and `snapshot_json` (stores input threat record, model name, policy version, objective, weights, policy scores, AI prose, and prior feedback). | 
+| `reviews` | `id` (INTEGER) | Foreign key `comparison_id` -> `comparisons(id)`, `created_at` (UTC), `choice`, `reason`, `usefulness` (1–5), `concern`, and `outcome`. Append-only; never overwrites `comparisons`. | 
+
+*(Note: Threat records remain in `data/threats.json`, and search telemetry for `/assets` is not persisted to a database table.)*
+
+## Search and Retrieval Design
+
+* **Asset Keyword & Multi-Filter Retrieval (`/assets`):**
+
+  * **Keyword Matching:** Splits whitespace-separated terms and builds parameterized MySQL conditions (`LOWER(COALESCE(col, '')) LIKE %s ESCAPE '!'`) across 7 searchable columns (`name`, `asset_type`, `owner`, `environment`, `address`, `status`, `risk`). Fields within a keyword group use `OR`; multiple keywords and active filters combine with `AND`.
+
+  * **Input Escaping:** Wildcard characters (`%`, `_`, `!`) are escaped so user input is matched literally.
+
+  * **Combined Filters:** Substring filters (`name`, `owner`, `address`, `environment`) combine with exact categorical filters (`type`, `status`, `risk`).
+
+  * **Sorting & Pagination:** Column names and directions (`asc`/`desc`) are validated against an allowlist before `ORDER BY`, using ascending `id` as a deterministic tie-breaker. MySQL computes `COUNT(*)` and slices results with `LIMIT 10 OFFSET ?` across page boundaries.
+
+* **Threat Feed & Web Context Retrieval (`/intelligence`):**
+
+  * `SearchService` performs case-insensitive substring matching across `title`, `category`, `source`, and `description`, combined with `severity`, `status`, and `source` filters.
+
+  * `WebScraperService` discards Bing results lacking term overlap with the threat's title, category, or indicators.
+
+## Intelligent Capability
+
+ThreatPulse integrates a local **Ollama** runtime (`qwen3:1.7b`) strictly bound to `http://127.0.0.1:11434` with proxy inheritance disabled, HTTP redirects blocked, and `OLLAMA_NO_CLOUD=1` enforced.
+
+1. **Ask Threat Pulse (`/ask`):** Answers analyst questions grounded in `data/threats.json`. Explicitly separates recorded facts from AI suggestions, cites threat IDs, notes that live MySQL assets are outside its context window, and renders an expandable drawer of the exact source records supplied to the model.
+
+2. **DSS Rationale Synthesis (`/decisions`):** Generates a structured JSON comparison across three response options (*Investigate and verify*, *Propose targeted containment*, *Monitor and reassess*), producing a threat summary, strategy rationales, 2–3 actionable steps per option, referenced evidence field pointers, and an explicit uncertainty statement. Malformed JSON, missing strategies, invalid field pointers, or citations to unrelated threat IDs are rejected before saving.
+
+## Prompt or Context Strategy
+
+* **Context Narrowing (`/ask`):** When a user query mentions explicit threat IDs or severity keywords, context selection narrows the prompt payload to matching records; general queries supply the bundled `data/threats.json` feed.
+
+* **Single-Record Grounding & Feedback Injection (`/decisions`):** Prompts pass only the selected threat record, the analyst's optional objective, and up to the **three most recent analyst reviews** for that threat as *unverified prior context*. This allows the model to address previously flagged omissions or concerns without silently altering historical records or deterministic scores.
+
+* **Guardrail Prompting:** System instructions require structured schema compliance, prohibit inventing external telemetry, and enforce separation between recorded fields and analytical hypotheses.
+
+## Decision-Support Design
+
+The DSS separates **explainable policy math** from **generative AI prose**:
+
+* **Criteria & Weights:** Analysts assign weights (`1–5`) to three criteria: **Exposure Reduction**, **Response Speed**, and **Service Continuity**.
+
+* **Deterministic Policy Scoring:**
+  
+
+  $$
+  \text{Weighted Policy Score} = \frac{\sum (\text{criterion\_score} \times \text{analyst\_weight})}{\sum \text{analyst\_weights}}
+  $$
+
+* **Baseline Criterion Matrix (1–5 scale, higher = more favorable):**
+
+| Alternative | Exposure Reduction | Response Speed | Service Continuity | Core Tradeoff | 
+| ----- | ----- | ----- | ----- | ----- | 
+| **Investigate and verify** | 3 | 3 | 4 | Establishes scope before disruption; exposure continues during verification. | 
+| **Propose targeted containment** | 5 *(1 if Contained/Resolved)* | 4 | 1 | Halts active exposure rapidly; risks interrupting legitimate services. | 
+| **Monitor and reassess** | 1 *(3 if Contained/Resolved)* | 2 | 5 | Preserves full service availability; requires escalation triggers. | 
+
+* **Human-in-the-Loop & Uncertainty:** Every comparison displays **`Evidence confidence: limited / uncalibrated`** because recommendations rely on a single static record without live telemetry. Analysts can inspect raw evidence drawers, review hardcoded approval prerequisites, adopt any strategy, defer for more evidence, or reject all alternatives. Saving a decision records intent only and never executes automated network or system changes.
+
+## Telemetry and Feedback
+
+* **DSS Decision & Review Telemetry (`instance/decisions.sqlite3`):**
+
+  * Captures explicit analyst choices (strategy selected, deferred, or rejected), required written rationale/corrections, usefulness ratings (`1–5`), primary concern categories (*unsupported claims*, *unclear explanations*, *potentially unsafe advice*, *missing context*), and self-reported outcomes (*not assessed*, *helped*, *no improvement*, *worsened*).
+
+  * The evaluation panel aggregates saved comparisons, distinct reviewed comparisons, mean usefulness, agreement with highest-scoring options (including ties, with deferrals/rejections in the denominator), concern counts, and outcome counts. Only the **latest review per comparison** contributes to metrics to prevent sample inflation.
+
+* **Asset Search Telemetry:** Structured query logging, click tracking, and search-history persistence for `/assets` are not yet implemented.
+
+## Installation Instructions
+
+1. **Clone the repository:**
+
+   ```
+   git clone https://github.com/danielrowland578/drowland-it401-final-project.git
+   cd drowland-it401-final-project
+   
+   ```
+
+2. **Create and activate a virtual environment:**
+
+   ```
+   python -m venv .venv
+   .\.venv\Scripts\Activate.ps1
+   # On macOS/Linux: source .venv/bin/activate
+   
+   ```
+
+3. **Install Python dependencies:**
+
+   ```
+   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+   
+   ```
+
+4. **Set up the local portable Ollama runtime and model (for `/ask` and `/decisions`):**
+
+   ```
+   .\.venv\Scripts\python.exe scripts/setup_local_ai.py
+   .\scripts\start_local_ai.ps1
+   .\.local-ai\runtime\ollama.exe pull qwen3:1.7b
+   
+   ```
+
+5. **Configure environment variables:** Create a `.env` file in the project root (see table below; do not commit `.env`).
+
+## Environment Variables
+
+| Variable | Required | Default | Purpose | 
+| ----- | ----- | ----- | ----- | 
+| `MYSQL_HOST` | Yes (for Assets) | — | Aiven MySQL service hostname. | 
+| `MYSQL_PORT` | No | `3306` | Aiven MySQL port. | 
+| `MYSQL_DATABASE` | Yes (for Assets) | — | Target database name in Aiven MySQL. | 
+| `MYSQL_USER` | Yes (for Assets) | — | MySQL username with table creation and CRUD privileges. | 
+| `MYSQL_PASSWORD` | Yes (for Assets) | — | MySQL user password. | 
+| `MYSQL_SSL_CA` | No | — | Optional path to CA certificate for TLS verification. | 
+| `APIFREAKS_API_KEY` | Yes (for Domain Lookup) | — | API key for APIFreaks WHOIS lookups (`API_KEY` supported as fallback). | 
+| `SECRET_KEY` | Recommended | Dev fallback | Flask session and CSRF signing secret. | 
+| `FLASK_ENV` | No | `development` | Application environment (`development` or `production`). | 
+| `OLLAMA_URL` | No | `http://127.0.0.1:11434` | Loopback URL for the local Ollama service. | 
+| `OLLAMA_MODEL` | No | `qwen3:1.7b` | Local Ollama model tag used for Q&A and DSS. | 
+
+## Migration Instructions
+
+* **MySQL (`assets` table):** No external migration tool (such as Alembic) is required. Ensure the database specified by `MYSQL_DATABASE` exists on your Aiven MySQL instance; `AssetService` automatically executes `CREATE TABLE IF NOT EXISTS assets (...)` upon the first request to `/assets`. *(Note: Modifying columns on an already-created table requires manual `ALTER TABLE` statements.)*
+
+* **Optional Demo Data Seeding:** Populate 30 fictional documentation-range assets (`demo-*`) into MySQL:
+
+  ```
+  .\.venv\Scripts\python.exe scripts/seed_demo_assets.py
+  
+  ```
+
+* **SQLite (`instance/decisions.sqlite3`):** Automatically created and initialized by `DecisionStore` on the first visit or submission to `/decisions`.
+
+## Instructions for Running the Application
+
+1. **Start the local Ollama service** (if not already running in the background):
+
+   ```
+   .\scripts\start_local_ai.ps1
+   
+   ```
+
+   *(If blocked by PowerShell execution policy, run: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/start_local_ai.ps1`)*
+
+2. **Start the Flask server:**
+
+   ```
+   .\.venv\Scripts\python.exe app.py
+   
+   ```
+
+3. **Access the application:** Open <http://127.0.0.1:5000> in your browser:
+
+   * Dashboard: `/`
+
+   * Asset Inventory: `/assets`
+
+   * Threat Intelligence: `/intelligence`
+
+   * Domain Lookup: `/domain-lookup`
+
+   * Ask Threat Pulse (Local AI): `/ask`
+
+   * Decision Support System: `/decisions`
+
+## Screenshots
+
+Project screenshots documenting each development milestone are stored in the repository root:
+
+* **A1 — Initial Workspace & Intelligence Views:** `image.png`, `image-1.png`, `image-2.png`, `image-3.png`, `image-4.png`
+
+* **A2 — APIFreaks Domain Lookup & Bing Web Scraping:** `image-5.png` through `image-9.png`, `image-12.png`
+
+* **A3 — Aiven MySQL Service & Asset CRUD Operations:** `image-13.png` through `image-22.png`
+
+* **A4 — Asset Keyword Search, Combined Filters, Pagination & Sorting:** `image-23.png` through `image-32.png`
+
+*(Placeholder: Add A5 `/ask` and A6 `/decisions` interface screenshots here once captured from the live workspace.)*
+
+## Testing and Evaluation Summary
+
+* **Automated Test Suite (`pytest`):**
+  Run all tests with:
+
+  ```
+  .\.venv\Scripts\python.exe -m pytest -q -p no:cacheprovider
+  
+  ```
+
+  * **93 passing automated tests** covering Flask routes, MySQL search/filter/sort/pagination SQL generation, wildcard escaping, CRUD input validation, Bing scraper parsing/relevance filtering, APIFreaks error handling, local AI loopback enforcement, HTML escaping, CSRF protection, DSS policy scoring sensitivity, structured JSON rejection, and latest-review metric aggregation.
+
+* **Retrieval & DSS Benchmarks:**
+
+  * **Search Fixture Evaluation:** Achieved **1.0 precision and 1.0 recall** across 4 positive multi-keyword/combined-filter test queries and verified empty-set rejection on incompatible filter combinations, plus live MySQL verification across 36 records (4 pages).
+
+  * **Live DSS Verification:** End-to-end local Ollama generation and SQLite persistence completed in **\~29 seconds** on local hardware.
+
+  * **Evaluation Limitations:** Automated tests verify technical correctness and safety guardrails; a controlled human analyst study with a larger labeled dataset remains to be conducted.
+
+## Security and Ethical Considerations
+
+* **Parameterized SQL & Wildcard Escaping:** All MySQL queries bind user parameters separately from SQL text and escape `LIKE` wildcards (`%`, `_`, `!`), while `ORDER BY` clauses strictly enforce column allowlists.
+
+* **CSRF & XSS Protections:** State-changing DSS POST forms require session CSRF tokens, and all model-generated prose and scraped snippets are HTML-escaped prior to rendering.
+
+* **Air-Gapped Local AI Transport:** `AIService` rejects non-loopback URLs, disables HTTP proxy inheritance, blocks redirects, and sets `OLLAMA_NO_CLOUD=1` so sensitive analyst objectives never leave the local machine.
+
+* **Human-in-the-Loop Governance:** Recommendations are strictly advisory; ThreatPulse cannot execute shell commands, block network traffic, or alter infrastructure automatically.
+
+* **Responsible Scraping & Attribution:** Bing queries use bounded concurrency and short timeouts, access only public search HTML, preserve source links/titles for attribution, and treat scraped text as unverified context.
+
+## Known Limitations
+
+* **Disconnected Data Silos:** Threats remain in static `data/threats.json` rather than MySQL, so the DSS cannot correlate threats with live organizational assets or real-time telemetry.
+
+* **Substring Search Constraints:** Asset search relies on leading-wildcard `LIKE` queries rather than full-text indexes or semantic embeddings, which limits synonym matching and index efficiency at scale.
+
+* **Uncalibrated Evidence Confidence:** Because DSS comparisons rely on single static threat records without external corroboration, all recommendations are labeled `limited / uncalibrated`.
+
+* **No Authentication or Access Control:** All users share the local workspace without individual logins, role-based access control (RBAC), or per-user audit trails.
+
+* **No Search Telemetry Persistence:** Asset search queries and zero-result searches are not logged for retrieval analytics.
+
+## Future Improvements
+
+1. **Unified Database & Asset-Threat Correlation:** Migrate `data/threats.json` and domain/web enrichment into MySQL and link threats to affected `assets` via foreign keys.
+
+2. **Full-Text & Semantic Retrieval:** Evaluate MySQL `FULLTEXT` indexes and vector embeddings for synonym-aware threat/asset search, backed by a larger human-labeled evaluation benchmark.
+
+3. **Search Telemetry & Query Analytics:** Persist privacy-scrubbed search events (query, filters, result count, latency) to identify zero-result queries and guide autocomplete suggestions.
+
+4. **Authentication & Multi-User Governance:** Add analyst accounts, RBAC, retention/deletion controls for DSS reviews, and audited approval workflows.
+
+5. **Controlled Analyst Evaluation:** Conduct structured user studies comparing recommendation usefulness and decision quality before and after feedback loops.
+
+## System Evolution Reflection
+
+### What foundation was created in A1?
+
+A1 established the core Flask application structure (`app.py`, `routes/`, `templates/`, `static/`) and the initial cybersecurity analyst workspace. It introduced the dashboard, threat intelligence view, and local JSON threat store (`data/threats.json`), creating a clean separation between routing, presentation templates, and data storage.
+
+### How did A2 expand the application’s information sources?
+
+A2 transitioned ThreatPulse from relying solely on static local records to integrating live external intelligence. It added `DomainLookupService` to query the APIFreaks WHOIS API for live domain infrastructure metadata and `WebScraperService` to concurrently scrape Bing HTML search results, extract relevant snippets, attribute sources, and compute heuristic web risk scores.
+
+### Why was persistence necessary in A3?
+
+In A1 and A2, data changes could not survive application restarts, making true inventory management impossible. A3 integrated Aiven Cloud MySQL (`AssetService`), enabling persistent CRUD operations for organizational assets so analysts and administrators could reliably track systems, owners, environments, and risk levels across sessions.
+
+### How did A4 improve access to stored information?
+
+As the asset inventory grew, scanning an unsorted table became impractical. A4 transformed `/assets` into a full information-retrieval interface by adding multi-field keyword search (`AND`/`OR` logic across seven columns), combined substring and exact filters, allowlisted column sorting with deterministic tie-breakers, and database-level 10-row pagination.
+
+### What intelligence was added in A5?
+
+A5 introduced local, privacy-preserving generative AI through `/ask` ("Ask Threat Pulse"), integrating a portable Ollama runtime (`qwen3:1.7b`) over a strict loopback connection. Analysts could ask natural-language questions grounded in the bundled threat feed while inspecting the exact source records passed to the model.
+
+### How did A6 make the intelligence more useful to a person?
+
+While A5 could summarize threats, it did not help analysts weigh operational tradeoffs. A6 added the Decision Support System (`/decisions`), pairing transparent, user-weighted policy scores (*Exposure Reduction*, *Response Speed*, *Service Continuity*) with structured AI explanations across three concrete strategies (*Investigate*, *Contain*, *Monitor*), explicit uncertainty labels, evidence drawers, and an append-only review loop that feeds prior analyst concerns into subsequent generations.
+
+### Which architectural decision had the greatest effect?
+
+**Decoupling deterministic policy scoring and persistence from LLM prose generation** (alongside the modular `services/` layer) had the greatest impact. By keeping SQL queries, weighted decision math, schema validation, and human approval prerequisites in deterministic Python code—while restricting the local LLM to bounded, inspectable explanations—the application remained reliable, auditable, and safe even when the small local model produced imperfect reasoning.
+
+### What was the most significant limitation?
+
+The most significant limitation is the **isolation of static threat records from the live MySQL asset inventory** (combined with the lack of live telemetry). Because threats reside in `data/threats.json` and the DSS evaluates one static record at a time without querying which internal servers or databases are affected, every recommendation remains `limited / uncalibrated` regarding real organizational blast radius.
+
+### What would A7 include if four additional weeks were available?
+
+With four additional weeks, A7 would focus on **unifying data silos and grounding AI in live asset context**:
+
+1. **Weeks 1–2 (Unified Schema & Correlation):** Migrate threats and enrichment snapshots into Aiven MySQL, add an `asset_threats` junction table to map indicators to internal assets, and implement structured search telemetry.
+
+2. **Weeks 3–4 (Context-Aware DSS & Analyst Evaluation):** Upgrade the DSS prompt pipeline to automatically retrieve affected MySQL assets so containment tradeoffs reflect real business impact (e.g., production databases vs. dev endpoints), add user authentication, and run a structured evaluation with SOC analysts.
